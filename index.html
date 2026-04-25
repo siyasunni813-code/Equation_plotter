@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>General Conic Visualizer</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f4f9;
+            color: #333;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+        }
+        h2 { margin-bottom: 5px; }
+        .subtitle { color: #666; margin-bottom: 20px; }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            max-width: 600px;
+            width: 100%;
+        }
+        .controls {
+            display: flex;
+            justify-content: space-around;
+            width: 100%;
+            margin-bottom: 20px;
+        }
+        .slider-group {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        input[type=range] { width: 100px; }
+        .metrics {
+            width: 100%;
+            background: #eef2f5;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+        .metrics span { font-weight: bold; color: #0056b3; }
+        canvas {
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            background-color: #fff;
+        }
+    </style>
+</head>
+<body>
+
+    <h2>Conic Section Visualizer</h2>
+    <div class="subtitle">Ax² + Bxy + Cy² = 1</div>
+
+    <div class="container">
+        <div class="controls">
+            <div class="slider-group">
+                <label for="sliderA">A = <span id="valA">2.0</span></label>
+                <input type="range" id="sliderA" min="-5" max="5" step="0.1" value="2">
+            </div>
+            <div class="slider-group">
+                <label for="sliderB">B = <span id="valB">2.0</span></label>
+                <input type="range" id="sliderB" min="-5" max="5" step="0.1" value="2">
+            </div>
+            <div class="slider-group">
+                <label for="sliderC">C = <span id="valC">2.0</span></label>
+                <input type="range" id="sliderC" min="-5" max="5" step="0.1" value="2">
+            </div>
+        </div>
+
+        <div class="metrics">
+            <div>Discriminant (B² - 4AC): <span id="valDisc"></span></div>
+            <div>Shape: <span id="valShape"></span></div>
+            <div>Rotation Angle (θ): <span id="valAngle"></span>°</div>
+        </div>
+
+        <canvas id="conicCanvas" width="400" height="400"></canvas>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('conicCanvas');
+        const ctx = canvas.getContext('2d');
+        const width = canvas.width;
+        const height = canvas.height;
+
+        const inputs = {
+            A: document.getElementById('sliderA'),
+            B: document.getElementById('sliderB'),
+            C: document.getElementById('sliderC')
+        };
+        const displays = {
+            A: document.getElementById('valA'),
+            B: document.getElementById('valB'),
+            C: document.getElementById('valC'),
+            Disc: document.getElementById('valDisc'),
+            Shape: document.getElementById('valShape'),
+            Angle: document.getElementById('valAngle')
+        };
+
+        // Graph scale (how many units fit in the canvas half-width)
+        const scale = 5; 
+
+        function update() {
+            const A = parseFloat(inputs.A.value);
+            const B = parseFloat(inputs.B.value);
+            const C = parseFloat(inputs.C.value);
+
+            // Update Labels
+            displays.A.innerText = A.toFixed(1);
+            displays.B.innerText = B.toFixed(1);
+            displays.C.innerText = C.toFixed(1);
+
+            // Math calculations
+            const discriminant = (B * B) - (4 * A * C);
+            displays.Disc.innerText = discriminant.toFixed(2);
+
+            let shape = "";
+            if (discriminant < 0) shape = (A === C && B === 0) ? "Circle" : "Ellipse";
+            else if (discriminant === 0) shape = "Parabola (Degenerate)"; // usually empty or lines with = 1
+            else shape = "Hyperbola";
+            displays.Shape.innerText = shape;
+
+            let angle = 0;
+            if (B !== 0) {
+                // tan(2*theta) = B / (A - C)
+                angle = 0.5 * Math.atan2(B, A - C) * (180 / Math.PI);
+            }
+            displays.Angle.innerText = angle.toFixed(1);
+
+            drawConic(A, B, C);
+        }
+
+        function drawConic(A, B, C) {
+            // Clear canvas
+            ctx.clearRect(0, 0, width, height);
+            
+            // Draw Axes
+            ctx.strokeStyle = '#ddd';
+            ctx.beginPath();
+            ctx.moveTo(width / 2, 0); ctx.lineTo(width / 2, height);
+            ctx.moveTo(0, height / 2); ctx.lineTo(width, height / 2);
+            ctx.stroke();
+
+            // Draw Curve using pixel mapping
+            ctx.fillStyle = '#0056b3';
+            
+            // We loop over canvas pixels, map to coordinates, and check if it's close to the curve
+            const imgData = ctx.getImageData(0, 0, width, height);
+            const data = imgData.data;
+
+            for (let py = 0; py < height; py++) {
+                for (let px = 0; px < width; px++) {
+                    // Map pixel to cartesian coordinates (-scale to +scale)
+                    let x = ((px / width) * 2 - 1) * scale;
+                    let y = -((py / height) * 2 - 1) * scale; // Invert Y
+
+                    // Evaluate Ax^2 + Bxy + Cy^2
+                    let val = A * x * x + B * x * y + C * y * y;
+                    
+                    // Gradient magnitude for line thickness (approximate distance to curve)
+                    let dx = 2 * A * x + B * y;
+                    let dy = B * x + 2 * C * y;
+                    let gradMag = Math.sqrt(dx*dx + dy*dy);
+                    let threshold = gradMag * (scale * 2 / width) * 1.5;
+
+                    if (Math.abs(val - 1) < threshold) {
+                        let idx = (py * width + px) * 4;
+                        data[idx] = 0;     // R
+                        data[idx+1] = 86;  // G
+                        data[idx+2] = 179; // B
+                        data[idx+3] = 255; // Alpha
+                    }
+                }
+            }
+            ctx.putImageData(imgData, 0, 0);
+        }
+
+        // Attach event listeners
+        inputs.A.addEventListener('input', update);
+        inputs.B.addEventListener('input', update);
+        inputs.C.addEventListener('input', update);
+
+        // Initial draw
+        update();
+    </script>
+</body>
+</html>
